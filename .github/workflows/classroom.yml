@@ -1,0 +1,46 @@
+name: Autograding
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  autograding:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pytest
+        run: python -m pip install pytest
+      - name: Run tests
+        id: tests
+        continue-on-error: true
+        run: python -m pytest test_file_o_practice.py -v --junitxml=pytest-results.xml
+      - name: Report score
+        if: steps.tests.outcome != 'skipped'
+        run: |
+          python - <<'PY'
+          import os
+          import xml.etree.ElementTree as ET
+
+          root = ET.parse("pytest-results.xml").getroot()
+          cases = root.findall(".//testcase")
+          passed = sum(
+              1 for case in cases
+              if not any(case.find(status) is not None for status in ("failure", "error", "skipped"))
+          )
+          score = f"Score: {passed}/{len(cases)} points"
+          print(score)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write(f"## Autograding\n\n{score}\n")
+          PY
+      - name: Fail if tests did not pass
+        if: steps.tests.outcome == 'failure'
+        run: exit 1
